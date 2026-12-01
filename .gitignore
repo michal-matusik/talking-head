@@ -13,3 +13,8 @@ wheels/
 outputs/
 *.wav
 outputs/
+
+# Video clips and previews (personal media, large files)
+*.mov
+*.mp4
+preview_*.jpg
