@@ -25,11 +25,11 @@ SYSTEM_PROMPT = (
     "Do not return emojis."
 )
 
-# Speech-to-text model. On ~5 s clips (M3 Pro): large-v3-turbo ~265 ms, small.en ~100 ms,
-# base.en ~40 ms. If it mishears you, switch back, e.g.:
+# Speech-to-text model. On a 5.8 s clip (M3 Max, scripts/benchmark.py): large-v3-turbo 275 ms,
+# small.en 111 ms, base.en 48 ms. If it mishears you, switch back, e.g.:
 #   WHISPER_MODEL=mlx-community/whisper-large-v3-turbo uv run talking-head
 WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "mlx-community/whisper-base.en-mlx")
-WHISPER_LANGUAGE = "en"  # fixing the language skips Whisper's detection pass (~200 ms on large models)
+WHISPER_LANGUAGE = "en"  # fixing the language skips Whisper's detection pass (230 ms on large-v3-turbo)
 
 MIC_RATE = 16000
 MIC_BLOCK = 512               # samples per read; the block size Silero VAD expects at 16 kHz

@@ -7,12 +7,12 @@ A local voice companion for Apple Silicon Macs that answers through a realistic,
 </p>
 <p align="center"><em>Asked "Why do we see faces in clouds?". The head movement is a recording of me; the mouth, voice and words are generated on the laptop.<br><a href="docs/assets/demo.mp4">Watch the full answer with sound (22 s)</a></em></p>
 
-> Status: working MVP. The full loop of voice, text, reply, speech and lip-synced face runs end to end on an M-series MacBook.
+> Status: working MVP. The full loop of voice, text, reply, speech and lip-synced face runs end to end on an M3 Max MacBook. It renders at 37 FPS (1.5x real time) and starts answering about 2 s after your recording ends ([benchmark](#benchmark)).
 
 ## What it does
 
 - **Hands-free turns.** Silero VAD detects when you stop talking, so you never press a button.
-- **On-device speech-to-text.** mlx-whisper runs on the Apple GPU (about 40 ms for a 5 s clip with `base.en`).
+- **On-device speech-to-text.** mlx-whisper runs on the Apple GPU (about 50 ms for a 6 s clip with `base.en`).
 - **Local LLM.** Ollama (`qwen3:14b` by default) streams the reply, which is cut into sentences as it arrives.
 - **Natural speech.** Kokoro-82M synthesises each sentence as soon as it is complete.
 - **Photoreal lip sync.** MuseTalk redraws the mouth region over cached frames of the avatar video. When the avatar is not speaking it plays a closed-mouth idle loop, so the face never freezes.
@@ -66,7 +66,7 @@ Python 3.12 · uv · mlx-whisper · Silero VAD · Ollama (Qwen3 14B) · Kokoro-8
 
 ## Getting started
 
-**Requirements:** an Apple Silicon Mac (developed on a 48 GB machine), [uv](https://docs.astral.sh/uv/), [Ollama](https://ollama.com), and ffmpeg (`brew install ffmpeg`).
+**Requirements:** an Apple Silicon Mac (developed on an M3 Max with 48 GB), [uv](https://docs.astral.sh/uv/), [Ollama](https://ollama.com), and ffmpeg (`brew install ffmpeg`).
 
 1. **Install this project.**
    ```bash
@@ -98,6 +98,28 @@ Python 3.12 · uv · mlx-whisper · Silero VAD · Ollama (Qwen3 14B) · Kokoro-8
 | `MUSETALK_DIR` | `~/github/MuseTalk` | Location of the MuseTalk checkout |
 | `AV_OFFSET_MS` | `0` | Delay the picture relative to the audio (positive = later) |
 
+## Benchmark
+
+Measured on an Apple M3 Max with 48 GB, macOS 26.7.3 and `qwen3:14b`:
+
+| Measurement | Result |
+| --- | --- |
+| Render speed, 1080×720 | 37 FPS |
+| Speedup over 25 FPS playback | 1.48x |
+| Recording finished to first audible speech | median 2.24 s (1.91 to 2.74 s, 3 questions) |
+| Lip-sync error, median / 95th percentile | 10 ms / 16 ms |
+| Refreshes that held a frame because rendering was behind | 0 of 1185 |
+| Transcribing a 5.8 s clip: `base.en` / `small.en` / `large-v3-turbo` | 48 / 111 / 275 ms |
+
+- **Latency** covers Whisper, the LLM, Kokoro and the first rendered batch. It excludes the 0.5 s of silence the VAD waits for before ending a recording, and it grows with the length of the reply's first sentence.
+- **Lip-sync error** compares the audio device's clock with the middle of the frame on screen. A 25 FPS picture is up to 20 ms off by nature. The delay of the display itself and any inaccuracy in MuseTalk's mouth shapes are not included.
+
+To reproduce it (under two minutes, does not use the microphone):
+
+```bash
+uv run scripts/benchmark.py --avatar me
+```
+
 ## Tests
 
 ```bash
@@ -119,6 +141,7 @@ renderer/
 scripts/
   setup_musetalk.sh     install MuseTalk, the patch and the model weights
   prepare_avatar.sh     video → MuseTalk avatar (trim, crop, preview, prepare)
+  benchmark.py          the measurements in this README
 tests/
 docs/
   talking-head-mvp-design.md   design doc: goals, approaches, architecture, risks
