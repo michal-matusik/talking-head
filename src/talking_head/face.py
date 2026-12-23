@@ -10,6 +10,7 @@ audio into video frames. This module:
 macOS only lets the main thread draw windows, so run_window() must be called from the main
 thread; speak() and wait_until_idle() are called from the conversation thread.
 """
+import atexit
 import collections
 import json
 import os
@@ -26,9 +27,61 @@ import sounddevice as sd
 import soundfile as sf
 
 FPS = 25
+SAMPLERATE = 24000            # Kokoro's output rate; all speech is played at this rate
+# Extra delay for the picture, in ms, if lips still look early/late (e.g. Bluetooth headphones).
+# Positive = show the picture later. Set with: AV_OFFSET_MS=120 uv run src/talking_head/test.py
+AV_OFFSET_MS = float(os.environ.get("AV_OFFSET_MS", "0"))
 PREBUFFER_FRAMES = 8          # frames to have ready before starting the audio (one render batch)
 START_LEAD_FRAMES = 25        # guess of how far the idle loop moves before new speech starts playing
 MUSETALK_DIR = Path(os.environ.get("MUSETALK_DIR", Path.home() / "github" / "MuseTalk"))
+
+
+class AudioClock:
+    """One output stream that stays open and plays utterances; it is also the master clock.
+
+    position() says which moment of the current audio is coming out of the speaker *now*,
+    using the sound card's own timestamps (outputBufferDacTime), so buffering and device
+    latency are included. The picture is chosen from this, not from when play() was called.
+    """
+
+    def __init__(self, samplerate=SAMPLERATE):
+        self.samplerate = samplerate
+        self._lock = threading.Lock()
+        self._audio = None
+        self._pos = 0              # next sample to hand to the sound card
+        self._stamp = None         # (sample index, time it reaches the speaker) of the last buffer
+        self.stream = sd.OutputStream(samplerate=samplerate, channels=1, dtype="float32",
+                                      callback=self._callback)
+        self.stream.start()
+
+    def _callback(self, outdata, frames, time_info, status):
+        with self._lock:
+            outdata.fill(0)
+            if self._audio is not None:
+                chunk = self._audio[self._pos:self._pos + frames]
+                outdata[:len(chunk), 0] = chunk
+                self._stamp = (self._pos, time_info.outputBufferDacTime)
+                self._pos += frames
+
+    def play(self, audio):
+        with self._lock:
+            self._audio, self._pos, self._stamp = audio, 0, None
+
+    def stop(self):
+        with self._lock:
+            self._audio, self._pos, self._stamp = None, 0, None
+
+    def position(self):
+        """Seconds of the current audio that have reached the speaker (negative = not yet)."""
+        with self._lock:
+            if self._stamp is None:
+                return -1.0
+            sample, dac_time = self._stamp
+        return sample / self.samplerate + (self.stream.time - dac_time)
+
+    def close(self):
+        self.stream.stop()
+        self.stream.close()
 
 
 class Utterance:
@@ -71,10 +124,24 @@ class TalkingFace:
                 if time.time() > deadline:
                     raise TimeoutError("render server did not start in time")
                 time.sleep(1)
-        info = self._request({"cmd": "info"})
+        # The server talks to one app at a time; if another copy of the app is connected,
+        # our request would wait forever, so give it a few seconds and then explain.
+        self._sock.settimeout(10)
+        try:
+            info = self._request({"cmd": "info"})
+        except socket.timeout:
+            raise RuntimeError(
+                f"the render server on port {self.port} is busy with another app instance. "
+                "Close the other one (or pkill -f scripts.render_server) and try again.") from None
+        self._sock.settimeout(None)
+        if info.get("avatar") != self.avatar:
+            raise RuntimeError(
+                f"a render server with avatar {info.get('avatar')!r} is already running on port {self.port}, "
+                f"but this app wants {self.avatar!r}. Stop it (pkill -f scripts.render_server) and try again.")
         self.cycle, self.width, self.height = info["frames"], info["width"], info["height"]
         header = self._request({"cmd": "idle"})
         self.idle = [self._read_frame() for _ in range(header["frames"])]
+        self._clock = AudioClock()
         print(f"face ready: {self.width}x{self.height}, {self.cycle}-frame cycle")
 
     def _try_connect(self):
@@ -96,6 +163,8 @@ class TalkingFace:
              "--port", str(self.port), "--use_float16", "--taesd"],
             cwd=MUSETALK_DIR, stdout=log, stderr=subprocess.STDOUT, env=env,
         )
+        # stop the server we started even if the app exits without close() (crash, Ctrl-C)
+        atexit.register(self._server_proc.terminate)
 
     def _request(self, obj):
         self._sock.sendall((json.dumps(obj) + "\n").encode())
@@ -107,9 +176,11 @@ class TalkingFace:
 
     # ---------- called from the conversation thread ----------
 
-    def speak(self, audio, samplerate=24000):
+    def speak(self, audio, samplerate=SAMPLERATE):
         """Render and queue one piece of speech. Returns once all its frames have arrived
         (faster than real time), so the next piece can be rendered while this one plays."""
+        if samplerate != SAMPLERATE:
+            raise ValueError(f"speech must be {SAMPLERATE} Hz (Kokoro's rate), got {samplerate}")
         audio = np.asarray(audio, dtype=np.float32)
         n_est = int(len(audio) / samplerate * FPS)
         with self._lock:
@@ -172,14 +243,15 @@ class TalkingFace:
                 if nxt.done or len(nxt.frames) >= PREBUFFER_FRAMES:
                     self._queue.popleft()
                     self._current = nxt
-                    nxt.t0 = now
                     self._pos = nxt.start_frame
-                    sd.play(nxt.audio, nxt.samplerate)
+                    self._clock.play(nxt.audio)
 
             utt = self._current
             if utt is not None:
-                k = int((now - utt.t0) * FPS)
-                if utt.done and k >= utt.n_frames:
+                # the audio device is the clock: show the frame for what is being heard right now
+                heard = self._clock.position() - AV_OFFSET_MS / 1000
+                k = max(0, int(heard * FPS))
+                if utt.done and heard * FPS >= utt.n_frames:
                     # finished: continue the idle loop right after the last spoken frame
                     self._pos = (utt.start_frame + utt.n_frames) % self.cycle
                     self._current = None
@@ -201,9 +273,9 @@ class TalkingFace:
                 return
             self._closed = True
             self.running = False
-            playing = self._current is not None
-        if playing:
-            sd.stop()  # stopping audio that isn't playing makes macOS print an AUHAL -50 error
+        if getattr(self, "_clock", None):
+            self._clock.stop()
+            self._clock.close()
         if self._sock:
             self._sock.close()
         if self._server_proc:
