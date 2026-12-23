@@ -29,7 +29,7 @@ import soundfile as sf
 FPS = 25
 SAMPLERATE = 24000            # Kokoro's output rate; all speech is played at this rate
 # Extra delay for the picture, in ms, if lips still look early/late (e.g. Bluetooth headphones).
-# Positive = show the picture later. Set with: AV_OFFSET_MS=120 uv run src/talking_head/test.py
+# Positive = show the picture later. Set with: AV_OFFSET_MS=120 uv run talking-head
 AV_OFFSET_MS = float(os.environ.get("AV_OFFSET_MS", "0"))
 PREBUFFER_FRAMES = 8          # frames to have ready before starting the audio (one render batch)
 START_LEAD_FRAMES = 25        # guess of how far the idle loop moves before new speech starts playing
@@ -92,11 +92,10 @@ class Utterance:
         self.n_frames = n_frames      # updated to the server's exact count once it answers
         self.frames = []              # JPEG bytes, appended by the conversation thread
         self.done = False             # all frames received
-        self.t0 = None                # when the audio started playing
 
 
 class TalkingFace:
-    def __init__(self, avatar="sun", host="127.0.0.1", port=8765, work_dir="outputs/face", title="talking head"):
+    def __init__(self, avatar="me", host="127.0.0.1", port=8765, work_dir="outputs/face", title="talking head"):
         self.avatar, self.host, self.port, self.title = avatar, host, port, title
         self.work_dir = Path(work_dir)
         self.work_dir.mkdir(parents=True, exist_ok=True)
@@ -129,7 +128,7 @@ class TalkingFace:
         self._sock.settimeout(10)
         try:
             info = self._request({"cmd": "info"})
-        except socket.timeout:
+        except TimeoutError:
             raise RuntimeError(
                 f"the render server on port {self.port} is busy with another app instance. "
                 "Close the other one (or pkill -f scripts.render_server) and try again.") from None
@@ -154,15 +153,17 @@ class TalkingFace:
             return False
 
     def _launch_server(self):
+        if not (MUSETALK_DIR / "scripts" / "render_server.py").exists():
+            raise RuntimeError(f"no render server in {MUSETALK_DIR}; run scripts/setup_musetalk.sh first")
         print("starting render server (loading models, ~30-60 s)...")
         python = MUSETALK_DIR / ".venv-fp16" / "bin" / "python"
-        log = open(self.work_dir / "render_server.log", "w")
         env = dict(os.environ, PYTORCH_ENABLE_MPS_FALLBACK="1")
-        self._server_proc = subprocess.Popen(
-            [str(python), "-m", "scripts.render_server", "--avatar", self.avatar,
-             "--port", str(self.port), "--use_float16", "--taesd"],
-            cwd=MUSETALK_DIR, stdout=log, stderr=subprocess.STDOUT, env=env,
-        )
+        with open(self.work_dir / "render_server.log", "w") as log:  # the server keeps its own copy open
+            self._server_proc = subprocess.Popen(
+                [str(python), "-m", "scripts.render_server", "--avatar", self.avatar,
+                 "--port", str(self.port), "--use_float16", "--taesd"],
+                cwd=MUSETALK_DIR, stdout=log, stderr=subprocess.STDOUT, env=env,
+            )
         # stop the server we started even if the app exits without close() (crash, Ctrl-C)
         atexit.register(self._server_proc.terminate)
 
@@ -218,8 +219,7 @@ class TalkingFace:
         next_tick = time.perf_counter()
         shown = None
         while self.running:
-            now = time.perf_counter()
-            jpg = self._frame_for(now)
+            jpg = self._next_frame()
             if jpg is not shown:
                 cv2.imshow(self.title, cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR))
                 shown = jpg
@@ -235,7 +235,7 @@ class TalkingFace:
                 next_tick = time.perf_counter()  # fell behind: don't try to catch up
         cv2.destroyAllWindows()
 
-    def _frame_for(self, now):
+    def _next_frame(self):
         with self._lock:
             # start the next utterance once enough frames are buffered
             if self._current is None and self._queue:

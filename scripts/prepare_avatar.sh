@@ -19,9 +19,9 @@
 #
 # It converts the video to 720p / 25 fps, prepares the avatar once (face detection,
 # masks, encoded frames), and writes a short test video so you can check the result.
-# Then use it with TalkingFace(avatar="<avatar name>").
+# Then use it with: uv run talking-head --avatar <avatar name>
 #
-# MuseTalk is expected at ~/github/MuseTalk; set MUSETALK_DIR to use another location.
+# Run scripts/setup_musetalk.sh first. MuseTalk is expected at ~/github/MuseTalk; set MUSETALK_DIR to use another location.
 set -euo pipefail
 
 MUSETALK_DIR="${MUSETALK_DIR:-$HOME/github/MuseTalk}"
@@ -69,7 +69,7 @@ if [[ ! "$NAME" =~ ^[A-Za-z0-9_-]+$ ]]; then
     exit 1
 fi
 if [ ! -x "$MUSETALK_DIR/.venv/bin/python" ]; then
-    echo "Error: MuseTalk environment not found at $MUSETALK_DIR/.venv"
+    echo "Error: MuseTalk environment not found at $MUSETALK_DIR/.venv (run scripts/setup_musetalk.sh)"
     exit 1
 fi
 command -v ffmpeg >/dev/null || { echo "Error: ffmpeg is not installed (brew install ffmpeg)"; exit 1; }
@@ -176,5 +176,5 @@ fi
 echo
 echo "Done in $(( $(date +%s) - START ))s."
 echo "Check the test video:  open \"$MUSETALK_DIR/$AVATAR_DIR/vid_output/audio_0.mp4\""
-echo "Then use it in test.py: TalkingFace(avatar=\"$NAME\", ...)"
+echo "Then talk to it:  uv run talking-head --avatar $NAME"
 echo "(If you run the render server yourself, restart it with --avatar $NAME.)"
