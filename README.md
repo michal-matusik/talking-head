@@ -126,7 +126,7 @@ uv run scripts/benchmark.py --avatar me
 uv run pytest
 ```
 
-The player is tested against a fake render server and a fake audio clock, so the sync, queueing and idle/speech transitions are checked without a GPU, sound card or window. CI runs the tests and the linter on an Apple Silicon runner.
+The player is tested against a fake render server and a fake audio clock, so the sync, queueing and idle/speech transitions are checked without a GPU, sound card or window. CI runs the tests and the linter on Linux, without the models.
 
 ## Project structure
 

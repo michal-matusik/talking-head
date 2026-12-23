@@ -29,6 +29,8 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8"]
+# What the tests need without the speech and language models, for CI on Linux
+ci = [{ include-group = "dev" }, "numpy", "opencv-python", "sounddevice", "soundfile"]
 
 [tool.ruff]
 line-length = 120
@@ -36,3 +38,4 @@ extend-exclude = ["renderer"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src"]
