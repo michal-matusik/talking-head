@@ -12,9 +12,11 @@ wheels/
 # Generated audio
 outputs/
 *.wav
-outputs/
 
 # Video clips and previews (personal media, large files)
 *.mov
 *.mp4
 preview_*.jpg
+
+# Editor swap files
+*.swp

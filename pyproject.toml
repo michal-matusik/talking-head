@@ -1,8 +1,10 @@
 [project]
 name = "talking-head"
 version = "0.1.0"
-description = "Add your description here"
+description = "A local voice companion for Apple Silicon Macs that answers through a lip-synced video of a real face"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Michal Matusik", email = "michulek123@gmail.com" }
 ]
@@ -19,8 +21,18 @@ dependencies = [
 ]
 
 [project.scripts]
-talking-head = "talking_head:main"
+talking-head = "talking_head.app:main"
 
 [build-system]
 requires = ["uv_build>=0.12.19,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["renderer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from talking-head!")
+"""A local voice companion with a lip-synced face."""
