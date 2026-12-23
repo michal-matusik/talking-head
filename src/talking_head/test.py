@@ -7,6 +7,7 @@ import mlx_whisper
 import soundfile as sf
 from pathlib import Path
 import ollama
+import os
 import time
 from silero_vad import load_silero_vad, VADIterator
 import numpy as np
@@ -21,7 +22,7 @@ except ImportError:
 
 messages = [
 	{"role": "system", 
-	"content": "You are a friendly companion. Reply in 1-2 short sentences, as if speaking out loud."
+	"content": "You are a friendly companion. Help the user explore interesting ideas and think logically and step by step. Answer in 1-4 sentences max - like you are speaking face to face. Do not return emojis."
 	}
 ]
 
@@ -35,7 +36,11 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 
 FINISH_PHRASES = {"finish", "the end"}
 
-WHISPER_MODEL = "mlx-community/whisper-large-v3-turbo"
+# Speech-to-text model. On ~5 s clips (M3 Pro): large-v3-turbo ~265 ms, small.en ~100 ms,
+# base.en ~40 ms. If it mishears you, switch back, e.g.:
+#   WHISPER_MODEL=mlx-community/whisper-large-v3-turbo uv run src/talking_head/test.py
+WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "mlx-community/whisper-base.en-mlx")
+WHISPER_LANGUAGE = "en"  # fixing the language skips Whisper's detection pass (~200 ms on large models)
 LLM_MODEL = "qwen3:14b"
 
 silero_model = load_silero_vad()
@@ -63,7 +68,7 @@ def record_audio():
 
 def transcribe_audio(audio):
 	t0 = time.perf_counter()
-	result = mlx_whisper.transcribe(audio, path_or_hf_repo=WHISPER_MODEL)
+	result = mlx_whisper.transcribe(audio, path_or_hf_repo=WHISPER_MODEL, language=WHISPER_LANGUAGE)
 	t1 = time.perf_counter()
 	result['text'] = result["text"].strip()
 
@@ -108,7 +113,7 @@ def speak_stream(sentences):
 	t0 = time.perf_counter()
 	first = True
 	for sentence in sentences:
-		for _, _, audio in pipeline(sentence, voice="af_heart"):
+		for _, _, audio in pipeline(sentence, voice="am_adam"):
 			if first:
 				print(f"[first audio {(time.perf_counter() - t0):.2f}s]")
 				first = False
@@ -118,7 +123,7 @@ def speak_stream(sentences):
 def warm_up():
 	"""Load every model once so the first real turn isn't slowed by loading."""
 	t0 = time.perf_counter()
-	mlx_whisper.transcribe(np.zeros(16000, dtype=np.float32), path_or_hf_repo=WHISPER_MODEL)
+	mlx_whisper.transcribe(np.zeros(16000, dtype=np.float32), path_or_hf_repo=WHISPER_MODEL, language=WHISPER_LANGUAGE)
 	t1 = time.perf_counter()
 	ollama.chat(model=LLM_MODEL, messages=[{"role": "user", "content": "hi"}],
 		think=False, keep_alive=-1, options={"num_predict": 1})
@@ -141,7 +146,7 @@ def conversation():
 	face.close()  # closes the window, which ends the main thread
 
 
-face = TalkingFace(avatar="sun", work_dir=OUTPUT_DIR / "face")
+face = TalkingFace(avatar="me", work_dir=OUTPUT_DIR / "face")
 face.start()
 warm_up()
 
