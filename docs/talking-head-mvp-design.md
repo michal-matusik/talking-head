@@ -1,6 +1,6 @@
 # Talking Head MVP: Design
 
-*Version 1, 30 November 2026. Google Doc copy: [Talking Head MVP: Design](https://docs.google.com/document/d/16dioSvMuL4mEk1DlvH3blfavP6_t6Jvaz_-KClerXAA/edit)*
+*Version 1, 30 November 2026.*
 
 ## Purpose
 

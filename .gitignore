@@ -20,3 +20,6 @@ preview_*.jpg
 
 # Editor swap files
 *.swp
+
+# ...except the README demo
+!docs/assets/*.mp4
